@@ -161,6 +161,7 @@ p {
 .key-table {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
 }
 
 .key-table th,
@@ -168,12 +169,139 @@ p {
   text-align: left;
   padding: 12px 10px;
   border-bottom: 1px solid rgba(123, 98, 72, 0.12);
+  vertical-align: top;
 }
 
 .key-table th {
   color: #6c5f51;
   font-size: 0.9rem;
   font-weight: 700;
+}
+
+.key-row {
+  cursor: pointer;
+}
+
+.key-row:hover,
+.key-row:focus-visible,
+.key-row.is-selected {
+  background: rgba(236, 219, 196, 0.45);
+  outline: none;
+}
+
+.key-name {
+  font-weight: 700;
+}
+
+.key-preview {
+  color: #5d5246;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.key-table th:nth-child(1),
+.key-table td:nth-child(1) {
+  width: 34%;
+}
+
+.key-table th:nth-child(2),
+.key-table td:nth-child(2) {
+  width: 12%;
+}
+
+.key-table th:nth-child(3),
+.key-table td:nth-child(3) {
+  width: 12%;
+}
+
+.key-table th:nth-child(4),
+.key-table td:nth-child(4) {
+  width: 42%;
+}
+
+.detail-panel {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(123, 98, 72, 0.12);
+  display: grid;
+  gap: 16px;
+}
+
+.detail-header {
+  margin-bottom: 0;
+}
+
+.detail-title-group {
+  display: grid;
+  gap: 4px;
+}
+
+.detail-title-group h3 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.detail-key-name {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.detail-clear {
+  padding: 10px 14px;
+  border: 1px solid rgba(123, 98, 72, 0.2);
+  border-radius: 12px;
+  background: #fff8f2;
+  color: #5d5246;
+  cursor: pointer;
+}
+
+.detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: #5d5246;
+  font-size: 0.95rem;
+}
+
+.detail-table-shell {
+  overflow-x: auto;
+  border-radius: 14px;
+  border: 1px solid rgba(123, 98, 72, 0.12);
+  background: #fff8f2;
+}
+
+.detail-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.detail-table th,
+.detail-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(123, 98, 72, 0.1);
+  text-align: left;
+  vertical-align: top;
+}
+
+.detail-table th {
+  color: #6c5f51;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.detail-value {
+  margin: 0;
+  padding: 14px;
+  border-radius: 14px;
+  background: #fff8f2;
+  border: 1px solid rgba(123, 98, 72, 0.12);
+  color: #221a11;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+  max-height: 70vh;
 }
 
 @media (max-width: 720px) {
