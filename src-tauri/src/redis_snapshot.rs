@@ -1,5 +1,10 @@
-use redis::{Client, Connection, RedisError};
+use redis::{
+    streams::StreamRangeReply, Client, Connection, RedisError, Value as RedisValue,
+};
 use serde::Serialize;
+use serde_json::{json, Map, Value};
+
+const PREVIEW_LIMIT: usize = 120;
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -18,6 +23,22 @@ pub struct SampleKey {
     pub name: String,
     pub key_type: String,
     pub ttl_seconds: Option<i64>,
+    pub preview: String,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyDetails {
+    pub name: String,
+    pub key_type: String,
+    pub ttl_seconds: Option<i64>,
+    pub value: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct FormattedValue {
+    preview: String,
+    full: String,
 }
 
 pub fn validate_connection_input(host: &str, port: &str) -> Result<u16, String> {
@@ -81,10 +102,7 @@ fn build_connection_url(host: &str, port: u16, password: &str) -> String {
 }
 
 pub fn fetch_snapshot(host: &str, port: &str, password: &str) -> Result<DashboardSnapshot, String> {
-    let port = validate_connection_input(host, port)?;
-    let client = Client::open(build_connection_url(host, port, password))
-        .map_err(|error| format!("Unable to create Redis client: {error}"))?;
-    let mut connection = client.get_connection().map_err(map_redis_error)?;
+    let mut connection = open_connection(host, port, password)?;
 
     let server_info = fetch_info_section(&mut connection, "server")?;
     let clients_info = fetch_info_section(&mut connection, "clients")?;
@@ -109,6 +127,56 @@ pub fn fetch_snapshot(host: &str, port: &str, password: &str) -> Result<Dashboar
             db_summary
         },
         sample_keys: fetch_sample_keys(&mut connection, 20)?,
+    })
+}
+
+pub fn fetch_key_details(
+    host: &str,
+    port: &str,
+    password: &str,
+    name: &str,
+) -> Result<KeyDetails, String> {
+    let trimmed_name = name.trim();
+    if trimmed_name.is_empty() {
+        return Err("Key name is required.".into());
+    }
+
+    let mut connection = open_connection(host, port, password)?;
+    fetch_key_details_from_connection(&mut connection, trimmed_name)
+}
+
+fn open_connection(host: &str, port: &str, password: &str) -> Result<Connection, String> {
+    let port = validate_connection_input(host, port)?;
+    let client = Client::open(build_connection_url(host, port, password))
+        .map_err(|error| format!("Unable to create Redis client: {error}"))?;
+
+    client.get_connection().map_err(map_redis_error)
+}
+
+fn fetch_key_details_from_connection(
+    connection: &mut Connection,
+    name: &str,
+) -> Result<KeyDetails, String> {
+    let key_type: String = redis::cmd("TYPE")
+        .arg(name)
+        .query(connection)
+        .map_err(map_redis_error)?;
+
+    if key_type == "none" {
+        return Err("Key no longer exists.".into());
+    }
+
+    let ttl: i64 = redis::cmd("TTL")
+        .arg(name)
+        .query(connection)
+        .map_err(map_redis_error)?;
+    let formatted = fetch_formatted_value(connection, name, &key_type)?;
+
+    Ok(KeyDetails {
+        name: name.to_string(),
+        key_type,
+        ttl_seconds: normalize_ttl(ttl),
+        value: formatted.full,
     })
 }
 
@@ -145,11 +213,13 @@ fn fetch_sample_keys(connection: &mut Connection, limit: usize) -> Result<Vec<Sa
                 .arg(&name)
                 .query(connection)
                 .map_err(map_redis_error)?;
+            let formatted = fetch_formatted_value(connection, &name, &key_type)?;
 
             sample_keys.push(SampleKey {
                 name,
                 key_type,
                 ttl_seconds: normalize_ttl(ttl),
+                preview: formatted.preview,
             });
         }
 
@@ -161,6 +231,199 @@ fn fetch_sample_keys(connection: &mut Connection, limit: usize) -> Result<Vec<Sa
     }
 
     Ok(sample_keys)
+}
+
+fn fetch_formatted_value(
+    connection: &mut Connection,
+    name: &str,
+    key_type: &str,
+) -> Result<FormattedValue, String> {
+    match key_type {
+        "string" => fetch_string_value(connection, name),
+        "hash" => fetch_hash_value(connection, name),
+        "list" => fetch_list_value(connection, name),
+        "set" => fetch_set_value(connection, name),
+        "zset" => fetch_zset_value(connection, name),
+        "stream" => fetch_stream_value(connection, name),
+        _ => Ok(FormattedValue {
+            preview: "Preview unavailable".into(),
+            full: format!("Unsupported key type: {key_type}"),
+        }),
+    }
+}
+
+fn fetch_string_value(connection: &mut Connection, name: &str) -> Result<FormattedValue, String> {
+    let value: String = redis::cmd("GET")
+        .arg(name)
+        .query(connection)
+        .map_err(map_redis_error)?;
+
+    Ok(format_string_value(&value))
+}
+
+fn fetch_hash_value(connection: &mut Connection, name: &str) -> Result<FormattedValue, String> {
+    let mut entries: Vec<(String, String)> = redis::cmd("HGETALL")
+        .arg(name)
+        .query(connection)
+        .map_err(map_redis_error)?;
+
+    entries.sort_by(|left, right| left.0.cmp(&right.0));
+
+    Ok(format_hash_entries(entries))
+}
+
+fn fetch_list_value(connection: &mut Connection, name: &str) -> Result<FormattedValue, String> {
+    let entries: Vec<String> = redis::cmd("LRANGE")
+        .arg(name)
+        .arg(0)
+        .arg(-1)
+        .query(connection)
+        .map_err(map_redis_error)?;
+
+    Ok(format_list_entries(entries))
+}
+
+fn fetch_set_value(connection: &mut Connection, name: &str) -> Result<FormattedValue, String> {
+    let mut entries: Vec<String> = redis::cmd("SMEMBERS")
+        .arg(name)
+        .query(connection)
+        .map_err(map_redis_error)?;
+
+    entries.sort();
+
+    Ok(format_list_entries(entries))
+}
+
+fn fetch_zset_value(connection: &mut Connection, name: &str) -> Result<FormattedValue, String> {
+    let entries: Vec<(String, f64)> = redis::cmd("ZRANGE")
+        .arg(name)
+        .arg(0)
+        .arg(-1)
+        .arg("WITHSCORES")
+        .query(connection)
+        .map_err(map_redis_error)?;
+
+    Ok(format_zset_entries(entries))
+}
+
+fn fetch_stream_value(connection: &mut Connection, name: &str) -> Result<FormattedValue, String> {
+    let reply: StreamRangeReply = redis::cmd("XRANGE")
+        .arg(name)
+        .arg("-")
+        .arg("+")
+        .query(connection)
+        .map_err(map_redis_error)?;
+
+    let value = Value::Array(
+        reply
+            .ids
+            .into_iter()
+            .map(|entry| {
+                let mut sorted_fields = entry.map.into_iter().collect::<Vec<_>>();
+                sorted_fields.sort_by(|left, right| left.0.cmp(&right.0));
+
+                let fields = sorted_fields.into_iter().fold(Map::new(), |mut map, (key, value)| {
+                    map.insert(key, Value::String(redis_value_to_string(&value)));
+                    map
+                });
+
+                json!({
+                    "id": entry.id,
+                    "fields": fields,
+                })
+            })
+            .collect(),
+    );
+
+    Ok(json_formatted_value(&value))
+}
+
+fn format_string_value(value: &str) -> FormattedValue {
+    if let Ok(parsed_json) = serde_json::from_str::<Value>(value) {
+        json_formatted_value(&parsed_json)
+    } else {
+        FormattedValue {
+            preview: truncate_preview(compact_plaintext(value)),
+            full: value.to_string(),
+        }
+    }
+}
+
+fn format_hash_entries(entries: Vec<(String, String)>) -> FormattedValue {
+    let value = Value::Object(entries.into_iter().fold(Map::new(), |mut map, (field, value)| {
+        map.insert(field, Value::String(value));
+        map
+    }));
+
+    json_formatted_value(&value)
+}
+
+fn format_list_entries(entries: Vec<String>) -> FormattedValue {
+    let value = Value::Array(entries.into_iter().map(Value::String).collect());
+    json_formatted_value(&value)
+}
+
+fn format_zset_entries(entries: Vec<(String, f64)>) -> FormattedValue {
+    let value = Value::Array(
+        entries
+            .into_iter()
+            .map(|(member, score)| json!({ "member": member, "score": score }))
+            .collect(),
+    );
+
+    json_formatted_value(&value)
+}
+
+fn json_formatted_value(value: &Value) -> FormattedValue {
+    FormattedValue {
+        preview: truncate_preview(
+            serde_json::to_string(value).unwrap_or_else(|_| "Preview unavailable".into()),
+        ),
+        full: serde_json::to_string_pretty(value)
+            .unwrap_or_else(|_| "Unable to format value.".into()),
+    }
+}
+
+fn compact_plaintext(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn truncate_preview(value: String) -> String {
+    if value.chars().count() <= PREVIEW_LIMIT {
+        return value;
+    }
+
+    format!(
+        "{}…",
+        value.chars().take(PREVIEW_LIMIT.saturating_sub(1)).collect::<String>()
+    )
+}
+
+fn redis_value_to_string(value: &RedisValue) -> String {
+    match value {
+        RedisValue::Nil => "null".into(),
+        RedisValue::Int(number) => number.to_string(),
+        RedisValue::BulkString(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+        RedisValue::SimpleString(text) => text.clone(),
+        RedisValue::Okay => "OK".into(),
+        RedisValue::Double(number) => number.to_string(),
+        RedisValue::Boolean(boolean) => boolean.to_string(),
+        RedisValue::VerbatimString { text, .. } => text.clone(),
+        RedisValue::Array(values) | RedisValue::Set(values) => serde_json::to_string(
+            &values.iter().map(redis_value_to_string).collect::<Vec<_>>(),
+        )
+        .unwrap_or_else(|_| "[]".into()),
+        RedisValue::Map(entries) => {
+            let object = entries.iter().fold(Map::new(), |mut map, (key, value)| {
+                map.insert(redis_value_to_string(key), Value::String(redis_value_to_string(value)));
+                map
+            });
+
+            serde_json::to_string(&object).unwrap_or_else(|_| "{}".into())
+        }
+        RedisValue::Attribute { data, .. } => redis_value_to_string(data.as_ref()),
+        _ => format!("{value:?}"),
+    }
 }
 
 fn map_redis_error(error: RedisError) -> String {
@@ -188,8 +451,9 @@ fn map_redis_error(error: RedisError) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_connection_url, map_redis_error, normalize_ttl, parse_db_summary, parse_info_value,
-        validate_connection_input,
+        build_connection_url, format_hash_entries, format_string_value, map_redis_error,
+        normalize_ttl, parse_db_summary, parse_info_value, validate_connection_input,
+        PREVIEW_LIMIT,
     };
     use redis::make_extension_error;
     use std::io;
@@ -244,6 +508,41 @@ mod tests {
             build_connection_url("127.0.0.1", 6379, "secret123"),
             "redis://default:secret123@127.0.0.1:6379/"
         );
+    }
+
+    #[test]
+    fn formats_json_strings_as_compact_preview_and_pretty_full_value() {
+        let formatted = format_string_value(r#"{"userId":42,"status":"active"}"#);
+
+        assert_eq!(formatted.preview, r#"{"status":"active","userId":42}"#);
+        assert_eq!(
+            formatted.full,
+            "{\n  \"status\": \"active\",\n  \"userId\": 42\n}"
+        );
+    }
+
+    #[test]
+    fn formats_hash_entries_as_sorted_json() {
+        let formatted = format_hash_entries(vec![
+            ("plan".into(), "pro".into()),
+            ("name".into(), "Alice Carter".into()),
+        ]);
+
+        assert_eq!(
+            formatted.preview,
+            r#"{"name":"Alice Carter","plan":"pro"}"#
+        );
+        assert!(formatted.full.contains("\"plan\": \"pro\""));
+        assert!(formatted.full.contains("\"name\": \"Alice Carter\""));
+    }
+
+    #[test]
+    fn truncates_long_plaintext_previews() {
+        let formatted = format_string_value(&"x".repeat(PREVIEW_LIMIT + 24));
+
+        assert_eq!(formatted.full.len(), PREVIEW_LIMIT + 24);
+        assert_eq!(formatted.preview.chars().count(), PREVIEW_LIMIT);
+        assert!(formatted.preview.ends_with('…'));
     }
 
     #[test]

@@ -16,9 +16,26 @@ const snapshot = {
   usedMemoryHuman: "1.23M",
   dbSummary: ["db0: keys=2, expires=1"],
   sampleKeys: [
-    { name: "session:123", keyType: "string", ttlSeconds: 120 },
-    { name: "jobs", keyType: "list", ttlSeconds: null },
+    {
+      name: "session:123",
+      keyType: "string",
+      ttlSeconds: 120,
+      preview: '{"userId":42,"status":"active"}',
+    },
+    {
+      name: "jobs",
+      keyType: "list",
+      ttlSeconds: null,
+      preview: '["welcome_email","receipt_email"]',
+    },
   ],
+};
+
+const keyDetail = {
+  name: "session:123",
+  keyType: "string",
+  ttlSeconds: 120,
+  value: '{\n  "userId": 42,\n  "status": "active"\n}',
 };
 
 async function connectWith(host: string, port: string, password: string) {
@@ -84,5 +101,40 @@ describe("App", () => {
       "Authentication failed. Check the password and try again.",
     );
     expect(screen.getByText("session:123")).toBeInTheDocument();
+  });
+
+  it("renders previews and opens an in-panel detail view for the selected key", async () => {
+    mockedInvoke.mockImplementation((command, args) => {
+      if (command === "connect_and_fetch_snapshot") {
+        return Promise.resolve(snapshot);
+      }
+
+      if (command === "fetch_key_details") {
+        expect(args).toEqual({
+          host: "127.0.0.1",
+          port: "6379",
+          password: "secret123",
+          name: "session:123",
+        });
+
+        return Promise.resolve(keyDetail);
+      }
+
+      return Promise.reject(new Error(`Unexpected command: ${command}`));
+    });
+
+    render(<App />);
+    await connectWith("127.0.0.1", "6379", "secret123");
+
+    expect(screen.getByText('{"userId":42,"status":"active"}')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("session:123"));
+
+    expect(
+      await screen.findByRole("heading", { name: /selected key/i }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("session:123")).toHaveLength(2);
+    expect(screen.getByText("userId")).toBeInTheDocument();
+    expect(screen.getByText("42")).toBeInTheDocument();
   });
 });
