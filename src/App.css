@@ -1,0 +1,187 @@
+:root {
+  font-family: "Avenir Next", "Segoe UI", sans-serif;
+  color: #221a11;
+  background:
+    radial-gradient(circle at top left, rgba(235, 177, 92, 0.35), transparent 34%),
+    linear-gradient(180deg, #f6efe6 0%, #ebe3d6 100%);
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+.app-shell {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 40px 24px 56px;
+}
+
+.hero {
+  display: grid;
+  gap: 18px;
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #8c5a22;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+.subtitle,
+.status-note {
+  color: #5d5246;
+}
+
+.connection-card {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid rgba(123, 98, 72, 0.16);
+  border-radius: 20px;
+  background: rgba(255, 251, 246, 0.82);
+  box-shadow: 0 16px 40px rgba(78, 53, 29, 0.08);
+  backdrop-filter: blur(16px);
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.field label {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.field input {
+  padding: 12px 14px;
+  border: 1px solid #ccb79d;
+  border-radius: 12px;
+  background: #fffaf4;
+  color: #221a11;
+}
+
+.connection-card button {
+  align-self: end;
+  padding: 12px 18px;
+  border: none;
+  border-radius: 12px;
+  background: #b96526;
+  color: #fff8f2;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.connection-card button:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.error-banner {
+  padding: 14px 16px;
+  border: 1px solid rgba(155, 41, 31, 0.18);
+  border-radius: 14px;
+  background: rgba(255, 232, 227, 0.85);
+  color: #8a271f;
+}
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+  margin-top: 24px;
+}
+
+.metric-card,
+.panel,
+.empty-state {
+  border: 1px solid rgba(123, 98, 72, 0.16);
+  border-radius: 20px;
+  background: rgba(255, 251, 246, 0.82);
+  box-shadow: 0 16px 40px rgba(78, 53, 29, 0.08);
+}
+
+.metric-card {
+  padding: 18px;
+  display: grid;
+  gap: 8px;
+}
+
+.metric-card span {
+  color: #6c5f51;
+  font-size: 0.9rem;
+}
+
+.metric-card strong {
+  font-size: 1.6rem;
+}
+
+.panel,
+.empty-state {
+  margin-top: 18px;
+  padding: 22px;
+}
+
+.panel-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.summary-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+}
+
+.key-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.key-table th,
+.key-table td {
+  text-align: left;
+  padding: 12px 10px;
+  border-bottom: 1px solid rgba(123, 98, 72, 0.12);
+}
+
+.key-table th {
+  color: #6c5f51;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+@media (max-width: 720px) {
+  .app-shell {
+    padding: 28px 16px 36px;
+  }
+
+  .connection-card {
+    grid-template-columns: 1fr;
+  }
+}
